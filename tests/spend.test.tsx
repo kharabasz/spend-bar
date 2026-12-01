@@ -35,6 +35,9 @@ function usageAt(percent: number) {
 }
 
 function machine(on: Parameters<TestBody>[1], percent = 47) {
+  // Command names the engine refuses to register, and the ones it took.
+  const refused = new Set<string>()
+  const registered: string[] = []
   // The engine resolves C:\\... against the working directory off Windows: key files from the root.
   const own = (path: string) => {
     const at = path.indexOf(ROOT)
@@ -79,7 +82,11 @@ function machine(on: Parameters<TestBody>[1], percent = 47) {
     return { value: undefined }
   })
   on('ui.log', () => ({ value: undefined }))
-  on('command.register', () => ({ value: undefined }))
+  on('command.register', (_, e) => {
+    if (refused.has(e.name)) throw new Error(`"/${e.name}" refused: it is another plugin's`)
+    registered.push(e.name)
+    return { value: undefined }
+  })
   on('ui.toast', (_, e) => {
     toasts.push(String(e.text))
     return { value: undefined }
@@ -92,7 +99,7 @@ function machine(on: Parameters<TestBody>[1], percent = 47) {
   on('classic.PostToolBatch', () => ({}))
   on('turn.complete', () => ({ text: '' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  return { files, store, toasts, prompts, contexts, own }
+  return { files, store, toasts, prompts, contexts, own, refused, registered }
 }
 
 function stepAnswer(cacheWrite = 40) {
@@ -223,6 +230,23 @@ test('shell calls log their first word and the start of their error text', async
   expect(tools[1].err.length).toBe(100)
   const totals = store.get(`day:${TODAY}`) as Record<string, any>
   expect(totals.commands.gh).toEqual({ calls: 1, errors: 1 })
+})
+
+test('a refused /spend-review registers the second name and still starts the stats log', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const { files, refused, registered } = machine(on)
+  refused.add('spend-review')
+  await start($)
+  await $.turn.complete({ turnId: 'turn-1', answer: '', durationMs: 5, isAborted: false, reason: 'answer' })
+  await clock.settle()
+
+  expect(registered).toEqual(['spend-bar-review'])
+  const kinds = files
+    .get(`${EVENTS}\\${TODAY}\\sess-1.jsonl`)!
+    .trim()
+    .split('\n')
+    .map(line => JSON.parse(line).kind)
+  expect(kinds).toContain('session')
 })
 
 test('the first word skips cd, env assignments and paths', () => {

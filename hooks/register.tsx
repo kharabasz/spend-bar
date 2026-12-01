@@ -194,6 +194,28 @@ async function optimizeSpend($: EngineInterface, weekly = false) {
   }
 }
 
+// The weekly review's slash command. The engine refuses a name another plugin's command or skill
+// already has (oec-toolkit ships a spend-review skill), and that refusal must not end session.start:
+// everything after it there, the stats log's folder included, would be skipped with it. So the
+// second name is tried, and with neither the review is still on the $ button.
+const REVIEW_COMMANDS = ['spend-review', 'spend-bar-review'] as const
+
+async function registerReview($: EngineInterface) {
+  let refusal: unknown
+  for (const name of REVIEW_COMMANDS) {
+    try {
+      await $.command.register({
+        name,
+        description: "Review this week's Claude Code spend against the week before, from spend-bar's own logs",
+      })
+      return
+    } catch (error) {
+      refusal = error
+    }
+  }
+  $.ui.log(`spend-bar: no slash command for the weekly review: ${refusal instanceof Error ? refusal.message : String(refusal)}`, { to: 'debug' })
+}
+
 export const register: Register = (on, options) => {
   configureStats(options)
   configureBilling(options)
@@ -233,13 +255,15 @@ export const register: Register = (on, options) => {
     }
   })
 
-  on('command.run', { command: 'spend-review' }, async $ => {
-    $.clock.after(0, () => {
-      void optimizeSpend($, true)
-    })
+  for (const command of REVIEW_COMMANDS) {
+    on('command.run', { command }, async $ => {
+      $.clock.after(0, () => {
+        void optimizeSpend($, true)
+      })
 
-    return { text: 'Reading the last 7 days of spend-bar logs, and the week before for comparison…' }
-  })
+      return { text: 'Reading the last 7 days of spend-bar logs, and the week before for comparison…' }
+    })
+  }
 
   // The context gate: a new user turn that starts at or above the limit carries a note only the model
   // reads (prompt.submit's `context`), asking it to tell the user to compact or hand off before new work.
@@ -270,10 +294,7 @@ export const register: Register = (on, options) => {
   })
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({
-      name: 'spend-review',
-      description: "Review this week's Claude Code spend against the week before, from spend-bar's own logs",
-    })
+    await registerReview($)
     const result = await next(e)
     await update($, now, () => Date.now())
     await refresh($)
