@@ -34,6 +34,8 @@ Warnings only tell you. These two options tell Claude, by adding a note to what 
 
 `/spend-review` reads the last 7 days of spend-bar's own event logs (and the 7 before, for comparison) and asks Claude to compare this week with the one before: estimated cost by day, the share of tokens sent at high context, long turns, repeated reads, cache rewrites, subagent share and spend by agent type, the most common shell errors, and the fixed overhead below. It sends metadata only, never prompt text. The **$** button gives the shorter review of this session and the past week.
 
+If another plugin already has a command or skill named `spend-review` (oec-toolkit does), the engine refuses the name and spend-bar registers `/spend-bar-review` instead. Before 0.9.2 that refusal ended spend-bar's session start, so no event log was written for the session: its lines, the overhead line included, were dropped, and only the daily totals were kept.
+
 To run it every week, set a recurring local reminder (for example `/loop 7d /spend-review`, or a scheduled task that opens a session and runs `/spend-review`). A cloud routine cannot read the logs, which stay on your machine.
 
 ## Fixed overhead
